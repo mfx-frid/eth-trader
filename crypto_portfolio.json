@@ -1,5 +1,5 @@
 {
-  "eur_balance": 470.2,
+  "eur_balance": 449.7,
   "holdings": {
     "SOL-EUR": {
       "qty": 1.156473,
@@ -22,18 +22,11 @@
       "avg_buy": 2007.1194
     },
     "LTC-EUR": {
-      "qty": 0.871947,
-      "avg_buy": 47.0153
+      "qty": 1.321499,
+      "avg_buy": 46.5322
     }
   },
-  "total_trades": 18,
+  "total_trades": 19,
   "total_pnl": 8.66,
-  "pending_orders": [
-    {
-      "product": "LTC-EUR",
-      "qty": 0.449552,
-      "limit_price": 45.5952,
-      "placed_at": "2026-04-18 17:56"
-    }
-  ]
+  "pending_orders": []
 }
