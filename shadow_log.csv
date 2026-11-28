@@ -1,0 +1,1 @@
+timestamp,product,live_action,confidence,price,stop,stop_src,target,target_src,horizon_days,reward_risk,tm_target_pct,tm_stop_pct,tm_neither_pct,hist_n,hist_target_pct,hist_stop_pct,equity_eur,max_loss_eur,size_live_eur,size_new_eur,realised_today_eur,verdict,reasons
