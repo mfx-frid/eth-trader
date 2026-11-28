@@ -361,12 +361,17 @@ Rules:
 
 def call_claude(prompt: str) -> dict:
     client = anthropic.Anthropic(api_key=ANTHROPIC_API_KEY)
-    msg    = client.messages.create(
-        model="claude-sonnet-4-20250514",
+    msg    = client.beta.messages.create(
+        model="claude-sonnet-5-5",
         max_tokens=600,
+        thinking={"type": "between_tools"},
+        betas=["server-side-fallback-2026-07-01"],
+        fallbacks="default",
         messages=[{"role": "user", "content": prompt}]
     )
-    raw = msg.content[0].text.strip()
+    if msg.stop_reason == "refusal":
+        raise RuntimeError("Claude declined to answer")
+    raw = next(b.text for b in msg.content if b.type == "text").strip()
     if raw.startswith("```"):
         raw = raw.split("```")[1]
         if raw.startswith("json"):
@@ -544,8 +549,7 @@ def print_report(market: dict, rec: dict,
 
 def main():
     if not ALPACA_API_KEY or not ANTHROPIC_API_KEY:
-        print("ERROR: Fill in your API keys.")
-        return
+        raise SystemExit("ERROR: Fill in your API keys.")
 
     now = datetime.datetime.now().strftime("%Y-%m-%d %H:%M")
     print(f"\n{'═'*62}")
@@ -557,8 +561,7 @@ def main():
         positions   = get_positions()
         market_open = is_market_open()
     except requests.HTTPError as e:
-        print(f"Alpaca API error: {e}")
-        return
+        raise SystemExit(f"Alpaca API error: {e}")
 
     port_val = float(account.get("portfolio_value", 0))
     buying   = float(account.get("buying_power", 0))
@@ -567,6 +570,7 @@ def main():
           f"|  Buying power: ${buying:,.2f}")
     print(f"  📅  Market: {mkt_str}  |  Open positions: {len(positions)}")
 
+    failed = 0
     for ticker in TICKERS:
         print(f"\n  Fetching {ticker}...")
         try:
@@ -587,12 +591,16 @@ def main():
 
         except Exception as e:
             print(f"  Error processing {ticker}: {e}")
+            failed += 1
             continue
 
     print(f"\n{'═'*62}")
     print(f"  ⚠  Paper trading only. Not financial advice.")
     print(f"  📁  Logged to {LOG_FILE}")
     print(f"{'═'*62}\n")
+
+    if failed == len(TICKERS):
+        raise SystemExit(f"ERROR: all {failed} tickers failed, see errors above.")
 
 
 if __name__ == "__main__":

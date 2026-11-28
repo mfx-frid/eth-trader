@@ -448,12 +448,17 @@ Rules: BUY only if confidence >= {MIN_CONFIDENCE} AND MACD hist > 0 (bullish mom
 
 def call_claude(prompt: str) -> dict:
     client = anthropic.Anthropic(api_key=ANTHROPIC_API_KEY)
-    msg    = client.messages.create(
-        model="claude-sonnet-4-20250514",
+    msg    = client.beta.messages.create(
+        model="claude-sonnet-5-5",
         max_tokens=600,
+        thinking={"type": "between_tools"},
+        betas=["server-side-fallback-2026-07-01"],
+        fallbacks="default",
         messages=[{"role": "user", "content": prompt}]
     )
-    raw = msg.content[0].text.strip()
+    if msg.stop_reason == "refusal":
+        raise RuntimeError("Claude declined to answer")
+    raw = next(b.text for b in msg.content if b.type == "text").strip()
     if raw.startswith("```"):
         raw = raw.split("```")[1]
         if raw.startswith("json"):
@@ -569,8 +574,7 @@ def print_portfolio_summary(portfolio: dict,
 
 def main():
     if not COINBASE_API_KEY or not ANTHROPIC_API_KEY:
-        print("ERROR: API keys not set.")
-        return
+        raise SystemExit("ERROR: API keys not set.")
 
     now = datetime.datetime.now().strftime("%Y-%m-%d %H:%M")
     print(f"\n{'═'*62}")
@@ -592,6 +596,7 @@ def main():
             else:
                 print(f"    ✓  {o['product']} filled {o['qty']}@€{o['limit_price']}")
 
+    failed = 0
     for product_id in TICKERS:
         print(f"\n  Fetching {product_id}...")
         try:
@@ -614,6 +619,7 @@ def main():
 
         except Exception as e:
             print(f"  Error processing {product_id}: {e}")
+            failed += 1
             continue
 
     # Save updated portfolio state
@@ -622,6 +628,9 @@ def main():
     print(f"\n  📁  Logged to {LOG_FILE}")
     print(f"  💾  Portfolio saved to {STATE_FILE}")
     print(f"  ⚠  Paper trading only. Not financial advice.\n")
+
+    if failed == len(TICKERS):
+        raise SystemExit(f"ERROR: all {failed} tickers failed, see errors above.")
 
 
 if __name__ == "__main__":
