@@ -16,6 +16,8 @@ import requests
 import yfinance as yf
 import anthropic
 
+import shadow
+
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.hazmat.backends import default_backend
@@ -467,6 +469,23 @@ def call_claude(prompt: str) -> dict:
     return json.loads(raw)
 
 
+# ── SHADOW CHECKS (log only) ──────────────────────────────────────────────────
+
+def run_shadow(product_id: str, market: dict, rec: dict, portfolio: dict) -> None:
+    """Record what the Time Machine, max-loss sizing and risk checks would say.
+    Never changes a trade; a failure here never stops the live run."""
+    try:
+        candles = fetch_coinbase_candles(product_id, limit=shadow.HISTORY_DAYS)
+        s = shadow.evaluate(market, rec, candles, portfolio,
+                            calculate_macd, MAX_POSITION, LOG_FILE)
+        print(f"  👻  Shadow {s['verdict']}: target first {s['tm_target_pct']}%, "
+              f"stop first {s['tm_stop_pct']}%, R:R {s['reward_risk']}, "
+              f"size €{s['size_new_eur']} vs live €{s['size_live_eur']}"
+              + (f"  ({s['reasons']})" if s["reasons"] else ""))
+    except Exception as e:
+        print(f"  Shadow check failed for {product_id}: {e}")
+
+
 # ── CSV LOGGING ───────────────────────────────────────────────────────────────
 
 def log_to_csv(market: dict, rec: dict,
@@ -609,6 +628,7 @@ def main():
 
             print(f"  Calling Claude for {product_id}...")
             rec   = call_claude(build_prompt(market, headlines, portfolio))
+            run_shadow(product_id, market, rec, portfolio)
             trade = simulate_trade(
                 rec["action"], rec["confidence"],
                 product_id, market["current_price"], portfolio,
