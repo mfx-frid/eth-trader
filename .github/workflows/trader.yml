@@ -2,8 +2,12 @@ name: Crypto Trader
 
 on:
   schedule:
-    - cron: '0 */2 * * *'  # every 2 hours, 24/7
-  workflow_dispatch:
+    - cron: '17 */2 * * *'  # every 2 hours, 24/7 (off the busy :00 slot)
+  workflow_dispatch:          # also started by the external timer
+
+concurrency:
+  group: crypto-trader        # never two crypto runs at once; extra ones wait
+  cancel-in-progress: false
 
 env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
@@ -39,4 +43,5 @@ jobs:
           git config user.email "github-actions@github.com"
           git add coinbase_trade_log.csv crypto_portfolio.json shadow_log.csv
           git diff --staged --quiet || git commit -m "Crypto log $(date -u '+%Y-%m-%d %H:%M')"
+          git pull --rebase
           git push

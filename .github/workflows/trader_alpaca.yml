@@ -2,8 +2,15 @@ name: Stock Trader
 
 on:
   schedule:
-    - cron: '30 8,12,16,20 * * 1-5'  # 4x per day, Mon-Fri only
-  workflow_dispatch:
+    # 4x per weekday inside US market hours (14:30-21:00 UTC in winter;
+    # 13:30-20:00 UTC from March to November, when the 20:30 run lands after the close)
+    - cron: '45 14 * * 1-5'
+    - cron: '30 16,18,20 * * 1-5'
+  workflow_dispatch:          # also started by the external timer
+
+concurrency:
+  group: stock-trader         # never two stock runs at once; extra ones wait
+  cancel-in-progress: false
 
 env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
@@ -39,4 +46,5 @@ jobs:
           git config user.email "github-actions@github.com"
           git add alpaca_trade_log.csv
           git diff --staged --quiet || git commit -m "Stock log $(date -u '+%Y-%m-%d %H:%M')"
+          git pull --rebase
           git push
