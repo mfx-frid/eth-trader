@@ -125,3 +125,9 @@ timestamp,product,live_action,confidence,price,stop,stop_src,target,target_src,h
 2026-12-07 15:10,SOL-EUR,HOLD,6,56.275,52.0,claude,59.1,claude,5,0.66,25.1,50.9,23.9,110,41.8,15.5,903.66,9.04,40.47,118.96,0.0,BLOCK,time machine: stop first as often as target; reward:risk 0.66 below 1.0
 2026-12-07 15:10,LTC-EUR,HOLD,5,32.0195,29.5,claude,34.3,claude,14,0.91,24.9,72.4,2.7,114,41.2,34.2,903.66,9.04,33.73,114.84,0.0,BLOCK,time machine: stop first as often as target; reward:risk 0.91 below 1.0
 2026-12-07 15:10,DOGE-EUR,HOLD,6,0.0453,0.0405,claude,0.0499,claude,14,0.96,17.4,69.4,13.2,120,30.0,25.0,903.66,9.04,40.47,85.28,0.0,BLOCK,time machine: stop first as often as target; reward:risk 0.96 below 1.0
+2026-12-08 04:59,ETH-EUR,HOLD,6,1331.2,1225.0,claude,1445.0,claude,14,1.07,17.4,76.1,6.5,91,29.7,25.3,903.66,9.04,40.47,113.27,0.0,BLOCK,time machine: stop first as often as target
+2026-12-08 04:59,BTC-EUR,HOLD,6,43559.19,39500,claude,45500,claude,5,0.48,23.5,28.1,48.4,113,23.9,4.4,903.66,9.04,40.47,96.97,0.0,BLOCK,time machine: stop first as often as target; reward:risk 0.48 below 1.0
+2026-12-08 04:59,XRP-EUR,HOLD,5,0.7299,0.68,claude,0.8,claude,5,1.4,8.5,48.1,43.4,104,5.8,22.1,903.66,9.04,33.73,132.18,0.0,BLOCK,time machine: stop first as often as target
+2026-12-08 04:59,SOL-EUR,HOLD,6,54.935,50.5,claude,58.9,claude,5,0.89,15.2,46.4,38.4,110,28.2,13.6,903.66,9.04,40.47,111.93,0.0,BLOCK,time machine: stop first as often as target; reward:risk 0.89 below 1.0
+2026-12-08 05:00,LTC-EUR,HOLD,5,33.092,29.5,claude,36.7,claude,14,1.0,14.0,68.1,17.9,114,20.2,15.8,903.66,9.04,33.73,83.25,0.0,BLOCK,time machine: stop first as often as target
+2026-12-08 05:00,DOGE-EUR,HOLD,5,0.0448,0.0405,claude,0.0495,claude,5,1.09,8.2,38.2,53.5,129,8.5,10.9,903.66,9.04,33.73,94.15,0.0,BLOCK,time machine: stop first as often as target
