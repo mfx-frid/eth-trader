@@ -5,3 +5,9 @@
 2026-12-30 14:12,SOL-EUR,HOLD,4,56.935,51.357857,atr,62.512143,1R,5,1.0,16.1,33.7,50.2,122,21.3,9.0,5000.0,50.0,300.0,510.43,0.0,BLOCK,time machine: stop first as often as target
 2026-12-30 14:12,LTC-EUR,HOLD,6,37.674,33.859,atr,41.489,1R,5,1.0,15.5,26.8,57.7,139,10.8,7.9,5000.0,50.0,450.0,493.76,0.0,BLOCK,time machine: stop first as often as target
 2026-12-30 14:12,DOGE-EUR,HOLD,4,0.0441,0.039366,atr,0.048834,1R,5,1.0,13.1,30.6,56.3,135,10.4,8.1,5000.0,50.0,300.0,465.75,0.0,BLOCK,time machine: stop first as often as target
+2026-12-30 20:45,ETH-EUR,HOLD,5,1470.845,1315.382143,atr,1626.307857,1R,5,1.0,13.5,30.5,56.1,111,8.1,9.9,5000.0,50.0,375.0,473.05,0.0,BLOCK,time machine: stop first as often as target
+2026-12-30 20:45,BTC-EUR,HOLD,5,45531.54,41492.024286,atr,49571.055714,1R,5,1.0,14.6,35.1,50.3,122,5.7,7.4,5000.0,50.0,375.0,563.58,0.0,BLOCK,time machine: stop first as often as target
+2026-12-30 20:45,XRP-EUR,HOLD,4,0.7006,0.633486,atr,0.767714,1R,5,1.0,12.8,30.7,56.5,117,6.0,11.1,5000.0,50.0,300.0,521.95,0.0,BLOCK,time machine: stop first as often as target
+2026-12-30 20:45,SOL-EUR,HOLD,5,55.51,49.932857,atr,61.087143,1R,5,1.0,15.5,32.4,52.0,122,19.7,9.0,5000.0,50.0,375.0,497.66,0.0,BLOCK,time machine: stop first as often as target
+2026-12-30 20:46,LTC-EUR,HOLD,7,37.1365,33.3215,atr,40.9515,1R,5,1.0,14.9,26.2,58.8,139,10.8,7.9,5000.0,50.0,525.0,486.72,0.0,BLOCK,time machine: stop first as often as target
+2026-12-30 20:46,DOGE-EUR,HOLD,4,0.0432,0.038466,atr,0.047934,1R,5,1.0,12.6,29.7,57.7,135,10.4,8.1,5000.0,50.0,300.0,456.25,0.0,BLOCK,time machine: stop first as often as target
