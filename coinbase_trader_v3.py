@@ -49,9 +49,10 @@ YAHOO_MAP = {
 
 LOG_FILE         = "coinbase_trade_log.csv"
 STATE_FILE       = "crypto_portfolio.json"
-PAPER_BALANCE    = 1000.0
+PAPER_BALANCE    = 5000.0
 MAX_POSITION     = 0.15
 MIN_CONFIDENCE   = 7
+TRAIL_STOP_PCT   = 5.0               # Trail stop 5% below peak once in profit
 COINBASE_BASE    = "https://api.coinbase.com"
 LADDER_STEPS_PCT = [0.0, 2.0, 4.0]   # Simulated limit rungs: market, -2%, -4%
 
@@ -254,6 +255,73 @@ def fetch_news(yahoo_ticker: str, max_items: int = 5) -> list[str]:
 
 # ── PAPER TRADING ─────────────────────────────────────────────────────────────
 
+def check_stop_losses(portfolio: dict,
+                      prices: dict[str, float] | None = None) -> list[dict]:
+    """Enforce hard stop-losses (and trailing stop once in profit) on open holdings.
+    Called at the start of every run before ladder fills or Claude analysis."""
+    triggered = []
+    for product, held in list(portfolio.get("holdings", {}).items()):
+        qty = held.get("qty", 0.0)
+        stop_loss = held.get("stop_loss")
+        if qty <= 0 or not stop_loss:
+            continue
+
+        if prices is not None:
+            current = prices.get(product, 0.0)
+        else:
+            try:
+                live = fetch_coinbase_price(product)
+                current = live["mid"] or live["bid"]
+            except Exception:
+                continue
+        if current <= 0:
+            continue
+
+        avg_buy = held.get("avg_buy", current)
+        peak = max(held.get("peak_price", avg_buy), current)
+        held["peak_price"] = round(peak, 4)
+
+        # Ratchet trailing stop upward once position is in profit (never lowers stop)
+        if current > avg_buy:
+            trail_stop = round(peak * (1 - TRAIL_STOP_PCT / 100), 4)
+            if trail_stop > stop_loss:
+                stop_loss = trail_stop
+                held["stop_loss"] = stop_loss
+
+        if current > stop_loss:
+            continue
+
+        # Cancel any pending ladder rungs for this product
+        before_n = len(portfolio.get("pending_orders", []))
+        portfolio["pending_orders"] = [
+            o for o in portfolio.get("pending_orders", [])
+            if o["product"] != product
+        ]
+        cancelled = before_n - len(portfolio["pending_orders"])
+
+        proceeds = round(qty * current, 2)
+        pnl = round(proceeds - (avg_buy * qty), 2)
+        portfolio["eur_balance"] = round(portfolio["eur_balance"] + proceeds, 2)
+        portfolio["holdings"][product] = {"qty": 0.0, "avg_buy": 0.0}
+        portfolio["total_trades"] += 1
+        portfolio["total_pnl"] = round(portfolio["total_pnl"] + pnl, 2)
+
+        note = f"Hard stop-loss triggered @€{current} (stop €{stop_loss}) — P&L: €{pnl:+.2f}"
+        if cancelled:
+            note += f" (cancelled {cancelled} pending rung{'s' if cancelled > 1 else ''})"
+        triggered.append({
+            "action":    "SELL",
+            "product":   product,
+            "price":     current,
+            "stop_loss": stop_loss,
+            "qty":       qty,
+            "eur_value": proceeds,
+            "pnl":       pnl,
+            "note":      note,
+        })
+    return triggered
+
+
 def fill_pending_orders(portfolio: dict) -> list[dict]:
     """Fill any pending limit orders whose limit price >= current market.
     Called once per run, before Claude processes tickers."""
@@ -284,10 +352,15 @@ def fill_pending_orders(portfolio: dict) -> list[dict]:
              + order["limit_price"] * order["qty"]) / new_qty
         ) if new_qty > 0 else 0.0
 
-        portfolio["holdings"][product] = {
+        updated = {
             "qty":     round(new_qty, 6),
             "avg_buy": round(new_avg, 4),
         }
+        if held.get("stop_loss"):
+            updated["stop_loss"] = held["stop_loss"]
+        if held.get("peak_price"):
+            updated["peak_price"] = held["peak_price"]
+        portfolio["holdings"][product] = updated
         portfolio["eur_balance"] = round(portfolio["eur_balance"] - cost, 2)
         portfolio["total_trades"] += 1
         order["filled_at"] = datetime.datetime.now().strftime("%Y-%m-%d %H:%M")
@@ -300,7 +373,8 @@ def fill_pending_orders(portfolio: dict) -> list[dict]:
 def simulate_trade(action: str, confidence: int,
                    product: str, price: float,
                    portfolio: dict,
-                   macd_hist: float | None = None) -> dict:
+                   macd_hist: float | None = None,
+                   shadow_result: dict | None = None) -> dict:
     trade = {"action": action, "product": product,
              "price": price, "qty": 0.0,
              "eur_value": 0.0, "pnl": 0.0, "note": ""}
@@ -322,18 +396,37 @@ def simulate_trade(action: str, confidence: int,
         if any(o["product"] == product for o in portfolio.get("pending_orders", [])):
             trade["note"] = "Ladder pending — skipped"
             return trade
+        if shadow_result is None:
+            trade["note"] = "Blocked by risk gate: shadow check unavailable"
+            return trade
+        if shadow_result.get("verdict") != "PASS":
+            reasons = shadow_result.get("reasons") or "risk gate failed"
+            trade["note"] = f"Blocked by risk gate: {reasons}"
+            return trade
 
-        budget      = portfolio["eur_balance"] * MAX_POSITION * (confidence / 10)
+        live_cap    = portfolio["eur_balance"] * MAX_POSITION * (confidence / 10)
+        risk_budget = float(shadow_result.get("size_new_eur", 0.0))
+        budget      = min(live_cap, risk_budget)
+        if budget < 10:
+            trade["note"] = f"Risk-sized budget €{budget:.2f} below €10 minimum — skipped"
+            return trade
+
+        stop_loss   = round(float(shadow_result["stop"]), 4)
         tranche_eur = budget / len(LADDER_STEPS_PCT)
 
         # Tranche 1: market fill now
         t1_qty  = round(tranche_eur / price, 6)
         t1_cost = round(t1_qty * price, 2)
         portfolio["eur_balance"] = round(portfolio["eur_balance"] - t1_cost, 2)
-        portfolio["holdings"][product] = {"qty": t1_qty, "avg_buy": price}
+        portfolio["holdings"][product] = {
+            "qty":        t1_qty,
+            "avg_buy":    price,
+            "stop_loss":  stop_loss,
+            "peak_price": price,
+        }
         portfolio["total_trades"] += 1
 
-        notes = [f"T1 mkt {t1_qty}@€{price}"]
+        notes = [f"T1 mkt {t1_qty}@€{price} (stop €{stop_loss})"]
 
         # Tranches 2+: pending limit orders at successive discounts
         for step in LADDER_STEPS_PCT[1:]:
@@ -395,8 +488,9 @@ def build_prompt(market: dict, headlines: list[str],
     )
     news_block = "\n".join(f"  - {h}" for h in headlines)
     held       = portfolio["holdings"].get(market["product"], {})
+    stop_txt   = f", hard stop: €{held['stop_loss']}" if held.get("stop_loss") else ""
     pos_info   = (
-        f"Holding {held['qty']} units (avg buy: €{held['avg_buy']:.4f})"
+        f"Holding {held['qty']} units (avg buy: €{held['avg_buy']:.4f}{stop_txt})"
         if held.get("qty", 0) > 0 else "No current position."
     )
     return f"""You are a cautious quantitative crypto trading analyst.
@@ -469,21 +563,23 @@ def call_claude(prompt: str) -> dict:
     return json.loads(raw)
 
 
-# ── SHADOW CHECKS (log only) ──────────────────────────────────────────────────
+# ── RISK GATE (Time Machine + max-loss sizing + daily loss cap) ──────────────
 
-def run_shadow(product_id: str, market: dict, rec: dict, portfolio: dict) -> None:
-    """Record what the Time Machine, max-loss sizing and risk checks would say.
-    Never changes a trade; a failure here never stops the live run."""
+def run_shadow(product_id: str, market: dict, rec: dict, portfolio: dict) -> dict | None:
+    """Evaluate Time Machine, max-loss sizing and risk checks and log to shadow_log.csv.
+    Returns the evaluation dict used to gate and size live BUYs (or None on error)."""
     try:
         candles = fetch_coinbase_candles(product_id, limit=shadow.HISTORY_DAYS)
         s = shadow.evaluate(market, rec, candles, portfolio,
                             calculate_macd, MAX_POSITION, LOG_FILE)
-        print(f"  👻  Shadow {s['verdict']}: target first {s['tm_target_pct']}%, "
+        print(f"  🛡  Risk gate {s['verdict']}: target first {s['tm_target_pct']}%, "
               f"stop first {s['tm_stop_pct']}%, R:R {s['reward_risk']}, "
-              f"size €{s['size_new_eur']} vs live €{s['size_live_eur']}"
+              f"size €{s['size_new_eur']} vs cap €{s['size_live_eur']}"
               + (f"  ({s['reasons']})" if s["reasons"] else ""))
+        return s
     except Exception as e:
-        print(f"  Shadow check failed for {product_id}: {e}")
+        print(f"  Risk gate check failed for {product_id}: {e}")
+        return None
 
 
 # ── CSV LOGGING ───────────────────────────────────────────────────────────────
@@ -563,16 +659,19 @@ def print_portfolio_summary(portfolio: dict,
     print(f"  Total trades:  {p['total_trades']}")
     print(f"  Realised P&L:  €{p['total_pnl']:+.2f}")
 
-    # Unrealised P&L from open positions
+    # Unrealised P&L and mark-to-market value from open positions
     unrealised = 0.0
+    holdings_value = 0.0
     for product, h in p["holdings"].items():
         if h.get("qty", 0) > 0:
             current = market_prices.get(product, h["avg_buy"])
             unreal  = round((current - h["avg_buy"]) * h["qty"], 2)
             unrealised += unreal
+            holdings_value += current * h["qty"]
+            stop_txt = f"  stop: €{h['stop_loss']}" if h.get("stop_loss") else ""
             print(f"  {product}: {h['qty']} units "
                   f"(avg: €{h['avg_buy']:.4f}  "
-                  f"now: €{current:.4f}  "
+                  f"now: €{current:.4f}{stop_txt}  "
                   f"unreal: €{unreal:+.2f})")
 
     if unrealised:
@@ -584,7 +683,7 @@ def print_portfolio_summary(portfolio: dict,
         for o in pending:
             print(f"    ⏳  {o['product']}  {o['qty']}@€{o['limit_price']}  (placed {o.get('placed_at','')})")
 
-    total_value = round(p["eur_balance"] + unrealised, 2)
+    total_value = round(p["eur_balance"] + holdings_value, 2)
     print(f"  Total value:   €{total_value}")
     print(f"  {'═'*58}")
 
@@ -605,7 +704,26 @@ def main():
     portfolio     = load_portfolio()
     market_prices = {}
 
-    # Sweep pending ladder rungs first — fill any whose limit is now reached
+    # Enforce hard stop-losses (and trailing stops) before any new orders
+    stopped = check_stop_losses(portfolio)
+    if stopped:
+        print(f"\n  🛑  Stop-loss sweep: {len(stopped)} position(s) closed")
+        for ev in stopped:
+            print(f"    ✗  {ev['product']}: {ev['note']}")
+            stub_market = {
+                "product": ev["product"], "current_price": ev["price"],
+                "bid": ev["price"], "ask": ev["price"], "change_7d_pct": 0.0,
+                "sma_7": 0.0, "sma_14": 0.0, "rsi_14": 0.0,
+                "macd": None, "macd_signal": None, "macd_hist": None, "vwap_14": None,
+            }
+            stub_rec = {
+                "action": "SELL", "confidence": 10, "time_horizon": "stop-loss",
+                "price_target": "", "stop_loss": ev["stop_loss"],
+                "reasoning": ev["note"],
+            }
+            log_to_csv(stub_market, stub_rec, ev, portfolio)
+
+    # Sweep pending ladder rungs next — fill any whose limit is now reached
     filled = fill_pending_orders(portfolio)
     if filled:
         print(f"\n  ⚙  Pending ladder sweep: {len(filled)} rung(s) processed")
@@ -628,11 +746,12 @@ def main():
 
             print(f"  Calling Claude for {product_id}...")
             rec   = call_claude(build_prompt(market, headlines, portfolio))
-            run_shadow(product_id, market, rec, portfolio)
+            gate  = run_shadow(product_id, market, rec, portfolio)
             trade = simulate_trade(
                 rec["action"], rec["confidence"],
                 product_id, market["current_price"], portfolio,
                 macd_hist=market.get("macd_hist"),
+                shadow_result=gate,
             )
             print_ticker_report(market, rec, trade)
             log_to_csv(market, rec, trade, portfolio)
